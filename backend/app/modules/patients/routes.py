@@ -36,7 +36,25 @@ def list_patients(
             | (Patient.last_name.ilike(f"%{pagination.search}%"))
             | (Patient.patient_number.ilike(f"%{pagination.search}%"))
         )
-    return paginate(query, pagination)
+    result = paginate(query, pagination)
+    if current_user.role not in {"SUPER_ADMIN", "ADMIN", "DOCTOR", "NURSE", "MIDWIFE"}:
+        # Match the existing detail endpoint's confidentiality boundary.
+        public_fields = (
+            "id", "facility_id", "patient_number", "first_name", "last_name",
+            "gender", "date_of_birth", "phone", "address", "status", "created_at",
+        )
+        restricted_fields = (
+            "blood_type", "allergies", "medical_history", "current_medication",
+            "chronic_conditions",
+        )
+        result["data"] = [
+            {
+                **{field: getattr(row, field) for field in public_fields},
+                **{field: "[RESTREINT]" for field in restricted_fields},
+            }
+            for row in result["data"]
+        ]
+    return result
 
 
 @router.post("")
