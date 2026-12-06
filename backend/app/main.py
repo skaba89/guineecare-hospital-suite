@@ -148,16 +148,15 @@ async def lifespan(app: FastAPI):
     set_app_info(version=APP_VERSION, environment=os.environ.get("ENVIRONMENT", "local"))
 
     # Startup: validate configuration, initialize DB, seed demo data
-    try:
-        validate_settings()
-    except RuntimeError as e:
-        logger.warning(f"Config validation warning: {e}")
+    validate_settings()
 
     try:
         init_db()
         logger.info("Database tables created/verified successfully")
     except Exception as e:
-        logger.error(f"Database init error: {e}")
+        logger.error("Database initialization failed")
+        if settings.environment not in ("local", "test", "dev"):
+            raise
 
     if os.environ.get("SEED_DEMO_DATA", "false").lower() in {"1", "true", "yes"}:
         # SECURITY (A05-002 — v0.9.0): refuse to seed demo data in non-local
