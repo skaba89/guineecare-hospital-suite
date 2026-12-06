@@ -213,7 +213,7 @@ def get_patient_history(
     patient_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("patient.read")),
+    current_user: User = Depends(require_permission("clinical.read")),
 ):
     """Historique agrégé du patient — timeline chronologique.
 
@@ -252,7 +252,7 @@ def get_patient_history(
     events: list[dict] = []
 
     # Admissions (limit 50)
-    for adm in db.query(Admission).filter(Admission.patient_id == patient_id).order_by(Admission.admitted_at.desc()).limit(50).all():
+    for adm in tenant_query(db, Admission, current_user).filter(Admission.patient_id == patient_id, Admission.facility_id == row.facility_id).order_by(Admission.admitted_at.desc()).limit(50).all():
         events.append({
             "type": "admission",
             "date": adm.admitted_at.isoformat() if getattr(adm, "admitted_at", None) else None,
@@ -267,7 +267,7 @@ def get_patient_history(
         })
 
     # Notes cliniques (limit 50)
-    for note in db.query(ClinicalNote).filter(ClinicalNote.patient_id == patient_id).order_by(ClinicalNote.created_at.desc()).limit(50).all():
+    for note in tenant_query(db, ClinicalNote, current_user).filter(ClinicalNote.patient_id == patient_id, ClinicalNote.facility_id == row.facility_id).order_by(ClinicalNote.created_at.desc()).limit(50).all():
         note_type = getattr(note, "note_type", "NOTE")
         events.append({
             "type": "clinical_note",
@@ -283,7 +283,7 @@ def get_patient_history(
         })
 
     # Mesures (limit 50)
-    for m in db.query(PatientMeasurement).filter(PatientMeasurement.patient_id == patient_id).order_by(PatientMeasurement.recorded_at.desc()).limit(50).all():
+    for m in tenant_query(db, PatientMeasurement, current_user).filter(PatientMeasurement.patient_id == patient_id, PatientMeasurement.facility_id == row.facility_id).order_by(PatientMeasurement.recorded_at.desc()).limit(50).all():
         events.append({
             "type": "measurement",
             "date": m.recorded_at.isoformat() if getattr(m, "recorded_at", None) else None,
@@ -297,7 +297,7 @@ def get_patient_history(
         })
 
     # Demandes laboratoire (limit 50)
-    for lab in db.query(LabOrder).filter(LabOrder.patient_id == patient_id).order_by(LabOrder.ordered_at.desc()).limit(50).all():
+    for lab in tenant_query(db, LabOrder, current_user).filter(LabOrder.patient_id == patient_id, LabOrder.facility_id == row.facility_id).order_by(LabOrder.ordered_at.desc()).limit(50).all():
         events.append({
             "type": "lab_order",
             "date": lab.ordered_at.isoformat() if getattr(lab, "ordered_at", None) else None,
@@ -311,7 +311,7 @@ def get_patient_history(
         })
 
     # Demandes imagerie (limit 50)
-    for img in db.query(ImagingOrder).filter(ImagingOrder.patient_id == patient_id).order_by(ImagingOrder.ordered_at.desc()).limit(50).all():
+    for img in tenant_query(db, ImagingOrder, current_user).filter(ImagingOrder.patient_id == patient_id, ImagingOrder.facility_id == row.facility_id).order_by(ImagingOrder.ordered_at.desc()).limit(50).all():
         events.append({
             "type": "imaging_order",
             "date": img.ordered_at.isoformat() if getattr(img, "ordered_at", None) else None,
@@ -326,7 +326,7 @@ def get_patient_history(
         })
 
     # Factures
-    for inv in db.query(Invoice).filter(Invoice.patient_id == patient_id).all():
+    for inv in tenant_query(db, Invoice, current_user).filter(Invoice.patient_id == patient_id, Invoice.facility_id == row.facility_id).order_by(Invoice.created_at.desc()).limit(50).all():
         events.append({
             "type": "invoice",
             "date": inv.created_at.isoformat() if getattr(inv, "created_at", None) else None,
