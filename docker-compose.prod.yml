@@ -4,7 +4,7 @@
 #
 # This is the production-grade compose file. Use it with:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#   bash scripts/deploy.sh
 #
 # It MUST be paired with a `.env.production` file containing real secrets
 # (see .env.production.template). NEVER commit the actual .env.production.
@@ -54,7 +54,7 @@ services:
     environment:
       - ENVIRONMENT=production
       - SEED_DEMO_DATA=false
-      - DATABASE_URL=postgresql://guineecare:${DB_PASSWORD}@postgres:5432/guineecare
+      - DATABASE_URL=postgresql://guineecare_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD is required}@postgres:5432/guineecare
       - AUTH_SECRET=${AUTH_SECRET}
       - CORS_ORIGINS=${CORS_ORIGINS}
       - TOKEN_EXPIRE_MINUTES=${TOKEN_EXPIRE_MINUTES:-60}

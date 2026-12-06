@@ -59,7 +59,8 @@ def test_docker_compose_prod_yml_valid():
     assert env.get("ENVIRONMENT") == "production"
     assert env.get("SEED_DEMO_DATA") == "false"
     assert "AUTH_SECRET" in env["AUTH_SECRET"], "AUTH_SECRET must come from env"
-    assert "DB_PASSWORD" in env["DATABASE_URL"], "DB password must come from env"
+    assert env["DATABASE_URL"].startswith("postgresql://guineecare_app:${APP_DB_PASSWORD:"), \
+        "The API must use the restricted PostgreSQL role and its dedicated secret"
 
 
 def test_docker_compose_prod_resources_enforced():
