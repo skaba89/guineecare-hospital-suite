@@ -48,7 +48,7 @@ jobs:
       - name: Install and migrate
         working-directory: backend
         run: |
-          pip install -r requirements.txt
+          pip install -r requirements.txt 'redis>=5,<6'
           alembic upgrade head
       - name: Provision restricted API role
         env:
