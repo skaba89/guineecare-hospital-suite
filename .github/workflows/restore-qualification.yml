@@ -1,0 +1,81 @@
+name: restore-qualification
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/backup.sh'
+      - 'scripts/restore.sh'
+      - 'backend/alembic/**'
+      - 'backend/requirements.txt'
+      - '.github/workflows/restore-qualification.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: restore_ci_only
+          POSTGRES_DB: guineecare_source
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d guineecare_source"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      AUTH_SECRET: restore-ci-secret-key
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql://postgres:restore_ci_only@localhost:5432/guineecare_source
+      RESTORE_DATABASE_URL: postgresql://postgres:restore_ci_only@localhost:5432/guineecare_restored
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Apply application migrations to source
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt
+          alembic upgrade head
+      - name: Create fictitious data and a separate target
+        run: |
+          psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" <<'SQL'
+          CREATE DATABASE guineecare_restored;
+          INSERT INTO facilities (id, code, name, country_code, status, created_at)
+          VALUES ('restore-a', 'RESTORE-A', 'Site fictif A', 'GN', 'ACTIVE', now()),
+                 ('restore-b', 'RESTORE-B', 'Site fictif B', 'GN', 'ACTIVE', now());
+          SQL
+      - name: Back up and restore through the deployment scripts
+        run: |
+          export BACKUP_DIR
+          BACKUP_DIR=$(mktemp -d)
+          bash scripts/backup.sh
+          archive=$(find "$BACKUP_DIR" -name 'guineecare_*.dump' -print)
+          bash scripts/backup.sh --verify "$archive"
+          started=$SECONDS
+          printf 'CONFIRM\n' | DATABASE_URL="$RESTORE_DATABASE_URL" bash scripts/restore.sh "$archive"
+          elapsed=$((SECONDS - started))
+          echo "Restore duration on the CI fixture: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare restored revision, data and RLS policy definitions
+        run: |
+          compare_query() {
+            local source target
+            source=$(psql -XAt -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "$1")
+            target=$(psql -XAt -v ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c "$1")
+            test -n "$source"
+            diff -u <(printf '%s\n' "$source") <(printf '%s\n' "$target")
+          }
+          compare_query 'SELECT version_num FROM alembic_version ORDER BY version_num'
+          compare_query "SELECT id, code, name FROM facilities WHERE id IN ('restore-a', 'restore-b') ORDER BY id"
+          compare_query "SELECT tablename, policyname, qual, with_check FROM pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname"
+          compare_query "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relrowsecurity AND relnamespace = 'public'::regnamespace ORDER BY relname"

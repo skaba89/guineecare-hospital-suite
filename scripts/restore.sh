@@ -8,7 +8,7 @@
 # "CONFIRM" pour empêcher tout contournement accidentel.
 set -e
 
-BACKUP_FILE="$1"
+BACKUP_FILE="${1:-}"
 DB_URL="${DATABASE_URL:-}"
 
 if [ -z "$BACKUP_FILE" ]; then
@@ -26,7 +26,7 @@ if [ -z "$DB_URL" ]; then
   exit 1
 fi
 
-echo "[$(date -Is)] Restoring $BACKUP_FILE → $DB_URL"
+echo "[$(date -Is)] Restore archive: $BACKUP_FILE"
 echo "WARNING: This will DROP existing data. Press Ctrl+C to cancel."
 echo "CONFIRM required to proceed."
 
@@ -41,6 +41,6 @@ echo "[$(date -Is)] CONFIRM received — starting restore."
 # v2.8.0 — Fix : pg_restore syntaxe correcte.
 # pg_restore prend le backup en stdin (ou fichier) et -d prend le nom de DB.
 # Avec une URL de connexion, on utilise --dbname="$DB_URL" (psql-compatible).
-pg_restore --clean --if-exists --no-owner --dbname="$DB_URL" < "$BACKUP_FILE"
+pg_restore --clean --if-exists --no-owner --single-transaction --dbname="$DB_URL" "$BACKUP_FILE"
 
 echo "[$(date -Is)] Restore completed successfully."

@@ -52,23 +52,25 @@ if [ -z "$DB_URL" ]; then
 fi
 
 # Backup avec pg_dump format custom (compression native)
-pg_dump "$DB_URL" -Fc -f "$BACKUP_FILE"
+umask 077
+TEMP_BACKUP=$(mktemp "$BACKUP_DIR/.guineecare_XXXXXXXX.dump")
+trap 'rm -f -- "$TEMP_BACKUP"' EXIT
+pg_dump --dbname="$DB_URL" -Fc -f "$TEMP_BACKUP"
 
 # Vérifier que le fichier n'est pas vide
-SIZE=$(stat -f%z "$BACKUP_FILE" 2>/dev/null || stat -c%s "$BACKUP_FILE" 2>/dev/null || echo 0)
+SIZE=$(wc -c < "$TEMP_BACKUP")
 if [ "$SIZE" -lt 100 ]; then
   echo "ERROR: Backup file too small ($SIZE bytes) — likely failed"
-  rm -f "$BACKUP_FILE"
   exit 1
 fi
 
 # Validation post-backup : pg_restore --list doit réussir à lire le dump.
-if ! pg_restore --list "$BACKUP_FILE" >/dev/null 2>&1; then
+if ! pg_restore --list "$TEMP_BACKUP" >/dev/null 2>&1; then
   echo "ERROR: Backup file appears corrupted (pg_restore --list failed)"
-  rm -f "$BACKUP_FILE"
   exit 1
 fi
 
+mv -- "$TEMP_BACKUP" "$BACKUP_FILE"
 echo "[$(date -Is)] Backup OK — $SIZE bytes (verified)"
 
 # Rétention : supprimer les backups plus anciens que RETENTION_DAYS
