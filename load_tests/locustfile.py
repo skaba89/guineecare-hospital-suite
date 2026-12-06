@@ -29,6 +29,7 @@ import secrets
 from typing import Any
 
 from locust import HttpUser, between, events, task
+from locust.exception import StopUser
 
 
 # Test credentials (from seed data — see backend/app/db/seed.py)
@@ -68,6 +69,11 @@ class GuineeCareUser(HttpUser):
     headers: dict = {}
 
     def on_start(self) -> None:
+        self._authenticate()
+        if not self.token:
+            raise StopUser()
+
+    def _authenticate(self) -> None:
         # Initialize per-instance state before anything else.
         self.token: str | None = None
         self.refresh: str | None = None
@@ -90,7 +96,7 @@ class GuineeCareUser(HttpUser):
             catch_response=True,
         ) as resp:
             if resp.status_code != 200:
-                resp.failure(f"login failed: {resp.status_code} {resp.text[:200]}")
+                resp.failure(f"login failed: {resp.status_code}")
                 return
             try:
                 data = resp.json()
@@ -98,7 +104,11 @@ class GuineeCareUser(HttpUser):
                 self.refresh = data.get("refresh_token")
                 self.role = (data.get("user") or {}).get("role", "USER")
             except Exception as e:
-                resp.failure(f"login JSON parse error: {e}")
+                resp.failure("login JSON parse error")
+                raise StopUser()
+            if not isinstance(self.token, str) or not self.token:
+                resp.failure("login did not issue an access token")
+                self.token = None
                 return
             resp.success()
 
@@ -112,7 +122,6 @@ class GuineeCareUser(HttpUser):
                 json={"access_token": self.token, "refresh_token": getattr(self, "refresh", None)},
                 headers=self.headers,
                 name="POST /auth/logout",
-                catch_response=True,
             )
 
     # -----------------------------------------------------------------
@@ -184,11 +193,14 @@ class GuineeCareUser(HttpUser):
     @task(2)
     def list_users(self) -> None:
         """List users (admin-only — will 403 for doctors/nurses, that's OK)."""
-        self.client.get(
+        with self.client.get(
             "/api/v1/users?page=1&page_size=20",
             headers=self.headers,
             name="GET /users",
-        )
+            catch_response=True,
+        ) as resp:
+            if resp.status_code == 403 and self.role in {"DOCTOR", "NURSE"}:
+                resp.success()
 
     @task(1)
     def me(self) -> None:
