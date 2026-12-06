@@ -223,7 +223,7 @@ def seed_rbac(db: Session):
     - Supprime les role_permissions orphelins (1 requête DELETE)
     - Ajoute les role_permissions manquants (1 requête pour vérifier, 1 pour insérer)
     """
-    from sqlalchemy import text
+    from sqlalchemy import delete
 
     # 1. Rôles — requête en lot
     existing_roles = {r.code for r in db.query(Role).all()}
@@ -247,8 +247,7 @@ def seed_rbac(db: Session):
     valid_perm_codes = [code for code, _, _ in DEFAULT_PERMISSIONS]
     if existing_perms:  # seulement si la table n'était pas vide
         db.execute(
-            text("DELETE FROM role_permissions WHERE permission_code NOT IN :valid_codes"),
-            {"valid_codes": tuple(valid_perm_codes)}
+            delete(RolePermission).where(RolePermission.permission_code.not_in(valid_perm_codes))
         )
     db.commit()
 
