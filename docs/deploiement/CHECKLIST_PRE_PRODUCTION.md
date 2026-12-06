@@ -34,7 +34,9 @@
 - [ ] `AUTH_SECRET` généré (≥ 48 chars) — PAS `CHANGE_ME_*`
 - [ ] `DB_PASSWORD` généré (≥ 24 chars) — PAS `CHANGE_ME_*`
 - [ ] `REDIS_PASSWORD` généré — PAS `CHANGE_ME_*`
-- [ ] `DATABASE_URL` construit avec `DB_PASSWORD`
+- [ ] `APP_DB_PASSWORD` généré avec `openssl rand -hex 32`, distinct de `DB_PASSWORD`
+- [ ] Déploiement par `bash scripts/deploy.sh`, qui applique les migrations et provisionne le rôle API restreint
+- [ ] Vérifier le rôle effectif de l’API et les refus inter-établissements sur PostgreSQL
 - [ ] `PUBLIC_URL` = FQDN réel (https://votre-fqdn.gn)
 - [ ] `CORS_ORIGINS` = `["https://votre-fqdn.gn"]` (PAS `["*"]`)
 - [ ] `TRUSTED_PROXIES` configuré (IP du reverse-proxy)

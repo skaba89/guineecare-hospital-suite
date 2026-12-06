@@ -11,6 +11,9 @@ on:
       - 'backend/scripts/test_postgres_rls_nullable.py'
       - 'backend/scripts/test_postgres_rls_nullable_dml.py'
       - 'backend/tests/test_rls_context.py'
+      - 'scripts/provision-app-db-role.sql'
+      - 'scripts/deploy.sh'
+      - 'docker-compose.prod.yml'
       - '.github/workflows/postgres-rls.yml'
   push:
     branches: [main]
@@ -23,6 +26,9 @@ on:
       - 'backend/scripts/test_postgres_rls_nullable.py'
       - 'backend/scripts/test_postgres_rls_nullable_dml.py'
       - 'backend/tests/test_rls_context.py'
+      - 'scripts/provision-app-db-role.sql'
+      - 'scripts/deploy.sh'
+      - 'docker-compose.prod.yml'
       - '.github/workflows/postgres-rls.yml'
 
 jobs:
@@ -74,35 +80,13 @@ jobs:
           DATABASE_URL: ${{ env.RLS_ADMIN_DATABASE_URL }}
         run: alembic upgrade head
 
-      - name: Create restricted application database role
+      - name: Provision restricted application database role
         env:
           PGPASSWORD: postgres
+          APP_DB_PASSWORD: guineecare_app_ci
         run: |
-          psql -h localhost -U postgres -d guineecare_rls -v ON_ERROR_STOP=1 <<'SQL'
-          DO $$
-          BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'guineecare_app') THEN
-              CREATE ROLE guineecare_app
-                LOGIN
-                PASSWORD 'guineecare_app_ci'
-                NOSUPERUSER
-                NOCREATEDB
-                NOCREATEROLE
-                NOINHERIT
-                NOBYPASSRLS;
-            END IF;
-          END
-          $$;
-
-          GRANT CONNECT ON DATABASE guineecare_rls TO guineecare_app;
-          GRANT USAGE ON SCHEMA public TO guineecare_app;
-          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO guineecare_app;
-          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO guineecare_app;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA public
-            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO guineecare_app;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA public
-            GRANT USAGE, SELECT ON SEQUENCES TO guineecare_app;
-          SQL
+          psql -X -h localhost -U postgres -d guineecare_rls -v ON_ERROR_STOP=1 -f scripts/provision-app-db-role.sql
+          psql -X -h localhost -U postgres -d guineecare_rls -v ON_ERROR_STOP=1 -f scripts/provision-app-db-role.sql
 
       - name: Run SQLite tenant-context unit tests
         working-directory: backend

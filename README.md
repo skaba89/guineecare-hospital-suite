@@ -8,9 +8,11 @@
 [![Version](https://img.shields.io/badge/version-v2.9.4-blue.svg)](https://github.com/skaba89/guineecare-hospital-suite/releases)
 [![License](https://img.shields.io/badge/license-Private-red.svg)](#licence)
 
-Plateforme hospitalière complète pour la Guinée, inspirée des meilleurs SIH modernes : dossier patient informatisé, maternité, urgences, hospitalisation, pharmacie, laboratoire, imagerie, facturation, bloc opératoire, RH, qualité, reporting national et architecture technique industrielle.
+Plateforme hospitalière conçue et développée par **DSIG Consulting — DataSphere Innovation Guinée** pour les établissements de santé guinéens. Elle couvre notamment : dossier patient informatisé, maternité, urgences, hospitalisation, pharmacie, laboratoire, imagerie, facturation, bloc opératoire, RH, qualité, reporting national et architecture technique industrielle.
 
-**Version actuelle :** `v2.9.4` — **Prête pour déploiement national flagship.** Cette version ajoute : tests E2E étendus pour TasksAdmin / ICD11Search / InfinitePatientsList, templates administratifs (lettre notification ARPT DPO + procédure appel d'offres pen test), roadmap V3.0 (10 lots sur 12-18 mois), fiches rapides utilisateurs. Complète v2.9.3 (UI TasksAdmin, ICD11Search, vue scroll infini), v2.9.2 (Redis, Celery, mode sombre, ICD-11, docs DPO + pen test), v2.9.1 (assurance + DHIS2 push), v2.8.9 (perf), v1.4-v1.8 (SMS, qualité, RH v2, FHIR R4, 2FA, mobile biométrique).
+**Version actuelle :** `v2.9.4` — Candidat à la qualification d’un pilote hospitalier. Cette version ajoute : tests E2E étendus pour TasksAdmin / ICD11Search / InfinitePatientsList, templates administratifs (lettre notification ARPT DPO + procédure appel d'offres pen test), roadmap V3.0 (10 lots sur 12-18 mois), fiches rapides utilisateurs. Complète v2.9.3 (UI TasksAdmin, ICD11Search, vue scroll infini), v2.9.2 (Redis, Celery, mode sombre, ICD-11, docs DPO + pen test), v2.9.1 (assurance + DHIS2 push), v2.8.9 (perf), v1.4-v1.8 (SMS, qualité, RH v2, FHIR R4, 2FA, mobile biométrique).
+
+[Programme de commercialisation et de déploiement national](docs/roadmap/DSIG_PROGRAMME_GUINEE.md)
 
 ## Composants
 
@@ -24,7 +26,7 @@ Construire une suite hospitalière modulaire, sécurisée, multi-hôpitaux et in
 
 ## ✨ Nouveautés v2.9.2
 
-Version finale avant déploiement national flagship — complète les suites post-audit expert.
+Cette version introduit les éléments d’exploitation à qualifier pour le pilote hospitalier.
 
 ### Infrastructure & Code
 

@@ -66,7 +66,7 @@ set -a; source "$ENV_FILE"; set +a
 
 # Required vars
 REQUIRED_VARS=(
-    ENVIRONMENT AUTH_SECRET DB_PASSWORD
+    ENVIRONMENT AUTH_SECRET DB_PASSWORD APP_DB_PASSWORD
     CORS_ORIGINS REDIS_PASSWORD
     METRICS_TOKEN BOOTSTRAP_TOKEN
 )
@@ -90,6 +90,14 @@ fi
 if [[ "$DB_PASSWORD" == CHANGE_ME* ]]; then
     err "DB_PASSWORD still has placeholder value. Generate:"
     err "  openssl rand -hex 32"
+    exit 1
+fi
+if [[ ! "$APP_DB_PASSWORD" =~ ^[[:xdigit:]]{64}$ ]]; then
+    err "APP_DB_PASSWORD must be a dedicated 64-character hexadecimal secret. Generate with openssl rand -hex 32."
+    exit 1
+fi
+if [[ "$APP_DB_PASSWORD" == "$DB_PASSWORD" ]]; then
+    err "APP_DB_PASSWORD and DB_PASSWORD must be different."
     exit 1
 fi
 if [[ "$ENVIRONMENT" != "production" ]]; then
@@ -187,9 +195,14 @@ done
 # =============================================================================
 step "Running Alembic migrations"
 docker compose $COMPOSE_FILES --env-file "$ENV_FILE" run --rm \
-    --no-deps backend \
-    alembic upgrade head
+    --no-deps -e DATABASE_URL="postgresql://guineecare:${DB_PASSWORD}@postgres:5432/guineecare" \
+    backend alembic upgrade head
 log "✓ Migrations applied"
+
+step "Provisioning restricted PostgreSQL role for the API"
+docker compose $COMPOSE_FILES --env-file "$ENV_FILE" exec -T -e APP_DB_PASSWORD postgres \
+    psql -X -v ON_ERROR_STOP=1 -U guineecare -d guineecare < scripts/provision-app-db-role.sql
+log "✓ Restricted API role provisioned"
 
 # =============================================================================
 # Start remaining services
