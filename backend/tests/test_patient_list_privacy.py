@@ -39,3 +39,6 @@ def test_patient_list_matches_detail_privacy(client, db, admin_headers, role):
         assert row["allergies"] == "[RESTREINT]"
         for field in ("national_id", "insurance_number", "emergency_contact_name", "emergency_contact_phone"):
             assert field not in row
+
+    history = client.get(f"/api/v1/patients/{pid}/history", headers=headers)
+    assert history.status_code == (200 if role == "DOCTOR" else 403), history.text
