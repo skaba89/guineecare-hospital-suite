@@ -269,6 +269,7 @@ def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)
         )
         return {
             "requires_2fa": True,
+            "challenge_token": _create_mfa_challenge(str(user.id)),
             "user_id": str(user.id),
             "email": user.email,
             "message": "Code 2FA requis",
@@ -622,6 +623,18 @@ def disable_2fa(
     return {"message": "2FA désactivé", "two_factor_enabled": False}
 
 
+def _create_mfa_challenge(user_id: str) -> str:
+    import jwt
+    from datetime import timedelta
+    from uuid import uuid4
+
+    return jwt.encode({
+        "sub": user_id, "aud": "guineecare-mfa", "purpose": "mfa",
+        "iat": utcnow(), "exp": utcnow() + timedelta(minutes=5),
+        "jti": str(uuid4()),
+    }, settings.auth_secret, algorithm=settings.auth_algorithm)
+
+
 @router.post("/2fa/challenge")
 @_2FA_LIMIT
 def verify_2fa_challenge(
@@ -633,13 +646,23 @@ def verify_2fa_challenge(
 
     Workflow :
     1. POST /auth/login → si 2FA activé, retourne {requires_2fa: true, user_id: ...}
-    2. POST /auth/2fa/challenge {user_id, code} → retourne le token pair
+    2. POST /auth/2fa/challenge {user_id, code, challenge_token} → retourne le token pair
     """
     from app.modules.auth.two_factor_service import verify_2fa_challenge as _verify
     user_id = payload.get("user_id", "")
     code = payload.get("code", "").strip()
     if not user_id or not code:
         raise HTTPException(status_code=400, detail="user_id et code requis")
+
+    import jwt
+    try:
+        claims = jwt.decode(payload.get("challenge_token", ""), settings.auth_secret,
+                            algorithms=[settings.auth_algorithm], audience="guineecare-mfa",
+                            options={"require": ["sub", "exp", "iat", "jti", "aud"]})
+        if claims["sub"] != user_id or claims.get("purpose") != "mfa":
+            raise jwt.InvalidTokenError()
+    except (jwt.InvalidTokenError, TypeError):
+        raise HTTPException(status_code=401, detail="Challenge 2FA invalide ou expiré")
 
     # v2.8.0 — P0-8 fix : rate limit per-user (5 tentatives / 5 min)
     # En plus du rate limit per-IP (10/min), on limite par user_id pour
@@ -675,6 +698,18 @@ def verify_2fa_challenge(
             request=request, status_code=401,
         )
         raise HTTPException(status_code=401, detail=message)
+
+    # Consume the challenge atomically using the unique JTI primary key.
+    from app.modules.auth.models import RevokedJti
+    from sqlalchemy.exc import IntegrityError
+    from datetime import datetime, timezone
+    db.add(RevokedJti(jti=claims["jti"], user_id=user_id, reason="mfa_consumed",
+                      expires_at=datetime.fromtimestamp(claims["exp"], timezone.utc)))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=401, detail="Challenge 2FA déjà utilisé")
 
     # Issue token pair after successful 2FA
     user = db.query(User).filter(User.id == user_id).first()

@@ -642,7 +642,7 @@
           "auth"
         ],
         "summary": "Verify 2Fa Challenge",
-        "description": "Vérifie un code 2FA au login.\n\nWorkflow :\n1. POST /auth/login → si 2FA activé, retourne {requires_2fa: true, user_id: ...}\n2. POST /auth/2fa/challenge {user_id, code} → retourne le token pair",
+        "description": "Vérifie un code 2FA au login.\n\nWorkflow :\n1. POST /auth/login → si 2FA activé, retourne {requires_2fa: true, user_id: ...}\n2. POST /auth/2fa/challenge {user_id, code, challenge_token} → retourne le token pair",
         "operationId": "verify_2fa_challenge_api_v1_auth_2fa_challenge_post",
         "requestBody": {
           "content": {
