@@ -9,6 +9,7 @@ import {
 } from "../services/api";
 import {
   getCurrentUser,
+  completeMfa,
   login as apiLogin,
   logout as apiLogout,
   type CurrentUser,
@@ -20,6 +21,9 @@ type AuthContextType = {
   isAuthenticated: boolean;
   loading: boolean;
   login: (payload: LoginPayload) => Promise<void>;
+  mfaChallenge: { userId: string; token: string } | null;
+  verifyMfa: (code: string) => Promise<void>;
+  cancelMfa: () => void;
   logout: () => Promise<void>;
   isSuperAdmin: boolean;
   isAdmin: boolean;
@@ -74,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [mfaChallenge, setMfaChallenge] = useState<{ userId: string; token: string } | null>(null);
 
   // Register 401 handler
   useEffect(() => {
@@ -110,13 +115,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (payload: LoginPayload) => {
     const response = await apiLogin(payload);
     if (response.requires_2fa) {
-      throw new Error(response.message || "Code 2FA requis.");
+      setMfaChallenge({ userId: response.user_id, token: response.challenge_token });
+      return;
     }
     // Fetch full user data after login
     const user = await getCurrentUser();
     setCurrentUser(user);
     setIsAuthenticated(true);
   }, []);
+
+  const verifyMfa = useCallback(async (code: string) => {
+    if (!mfaChallenge) throw new Error('Challenge expiré.');
+    await completeMfa(mfaChallenge.userId, mfaChallenge.token, code);
+    const user = await getCurrentUser();
+    setMfaChallenge(null);
+    setCurrentUser(user);
+    setIsAuthenticated(true);
+  }, [mfaChallenge]);
+  const cancelMfa = useCallback(() => setMfaChallenge(null), []);
 
   const logout = useCallback(async () => {
     await apiLogout();
@@ -147,6 +163,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAuthenticated,
     loading: loading || bootstrapping,
     login,
+    mfaChallenge,
+    verifyMfa,
+    cancelMfa,
     logout,
     isSuperAdmin: currentUser?.role === "SUPER_ADMIN",
     isAdmin: currentUser?.role === "ADMIN" || currentUser?.role === "SUPER_ADMIN",
