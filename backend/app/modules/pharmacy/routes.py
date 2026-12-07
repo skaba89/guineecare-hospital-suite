@@ -223,7 +223,7 @@ def dispense_to_patient(
 
     from app.modules.patients.models import Patient
     from app.modules.admissions.models import Admission
-    from app.modules.clinical.models import ClinicalNote
+    from app.modules.clinical.models import ClinicalNote, Prescription
 
     patient = db.query(Patient).filter(
         Patient.id == patient_id,
@@ -240,13 +240,26 @@ def dispense_to_patient(
     ).first():
         raise HTTPException(status_code=404, detail="Admission introuvable")
 
-    if prescription_id and not db.query(ClinicalNote).filter(
-        ClinicalNote.id == prescription_id,
-        ClinicalNote.patient_id == patient_id,
-        ClinicalNote.facility_id == product.facility_id,
-        ClinicalNote.note_type == "PRESCRIPTION",
-    ).first():
-        raise HTTPException(status_code=404, detail="Prescription introuvable")
+    if prescription_id:
+        prescription = db.query(Prescription).filter(
+            Prescription.id == prescription_id,
+            Prescription.patient_id == patient_id,
+            Prescription.facility_id == product.facility_id,
+        ).first()
+        if prescription:
+            if prescription.status != "ACTIVE":
+                raise HTTPException(status_code=409, detail="Prescription inactive")
+            if admission_id and prescription.admission_id and prescription.admission_id != admission_id:
+                raise HTTPException(status_code=404, detail="Prescription introuvable")
+        else:
+            legacy = db.query(ClinicalNote).filter(
+                ClinicalNote.id == prescription_id,
+                ClinicalNote.patient_id == patient_id,
+                ClinicalNote.facility_id == product.facility_id,
+                ClinicalNote.note_type == "PRESCRIPTION",
+            ).first()
+            if not legacy or (admission_id and legacy.admission_id and legacy.admission_id != admission_id):
+                raise HTTPException(status_code=404, detail="Prescription introuvable")
 
     # v2.8.0 — P0-2 fix : row lock SELECT FOR UPDATE pour éviter race condition
     stock = (
