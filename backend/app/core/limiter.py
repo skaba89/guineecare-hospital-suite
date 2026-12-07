@@ -20,22 +20,17 @@ def _build_limiter() -> Limiter:
     En dev/test (REDIS_URL vide), on reste en mémoire — pas de dépendance
     Redis requise pour faire tourner les tests.
     """
-    # Construction initiale en mémoire (toujours disponible)
-    lim = Limiter(key_func=get_client_ip)
+    from app.core.redis import REDIS_URL, get_redis_client
 
-    # Tentative de branchement Redis (best-effort, non bloquant)
-    try:
-        from app.core.redis import get_rate_limit_storage
-        storage = get_rate_limit_storage()
-        if storage is not None:
-            lim._limiter.storage = storage
-            logger.info("Rate limiter: storage Redis branché (partagé multi-instance)")
-        else:
-            logger.debug("Rate limiter: storage mémoire (par worker)")
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Rate limiter: Redis init échoué (%s) — fallback mémoire", exc)
-
-    return lim
+    if REDIS_URL:
+        client = get_redis_client()
+        if client is not None:
+            client.close()
+            # Configure SlowAPI through its public constructor so its
+            # storage and rate-limit strategy use the same Redis backend.
+            return Limiter(key_func=get_client_ip, storage_uri=REDIS_URL)
+        logger.warning("Rate limiter: Redis indisponible — fallback mémoire")
+    return Limiter(key_func=get_client_ip)
 
 
 def get_client_ip(request) -> str:
