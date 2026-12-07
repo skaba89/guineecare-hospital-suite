@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAuth } from "../contexts/AuthContext";
 import { LoginPayload } from "../services/authService";
 import { useT } from "../i18n";
 import { LanguageToggle } from "../components/LanguageToggle";
@@ -6,6 +7,8 @@ import { ShieldCheck } from "lucide-react";
 
 export function LoginPage({ onLogin }: { onLogin: (payload: LoginPayload) => Promise<void> }) {
   const t = useT();
+  const { mfaChallenge, verifyMfa, cancelMfa } = useAuth();
+  const [code, setCode] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -16,7 +19,8 @@ export function LoginPage({ onLogin }: { onLogin: (payload: LoginPayload) => Pro
     setError("");
     setLoading(true);
     try {
-      await onLogin({ email, password });
+      if (mfaChallenge) await verifyMfa(code);
+      else { await onLogin({ email, password }); setPassword(""); }
     } catch (err) {
       const message = err instanceof Error ? err.message : t("login.error");
       // v2.8.5 — Message compréhensible pour Render cold start
@@ -67,6 +71,12 @@ export function LoginPage({ onLogin }: { onLogin: (payload: LoginPayload) => Pro
         </div>
 
         <form onSubmit={submit}>
+          {mfaChallenge ? <>
+            <label className="form-control" htmlFor="mfa-code">Code de vérification ou de secours
+              <input id="mfa-code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" required />
+            </label>
+            <button type="button" onClick={() => { cancelMfa(); setCode(""); setError(""); }}>Retour à la connexion</button>
+          </> : <>
           <label className="form-control" htmlFor="login-email">
             {t("login.email")}
             <input
@@ -92,6 +102,7 @@ export function LoginPage({ onLogin }: { onLogin: (payload: LoginPayload) => Pro
               autoComplete="current-password"
             />
           </label>
+          </>}
           {error && (
             <p
               role="alert"
