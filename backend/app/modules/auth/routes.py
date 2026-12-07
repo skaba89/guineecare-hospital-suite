@@ -660,6 +660,13 @@ def verify_2fa_challenge(
             detail="Trop de tentatives 2FA échouées. Réessayez dans 5 minutes.",
         )
 
+    # A challenge must never authenticate an inactive or unenrolled account.
+    from app.modules.auth.two_factor_models import UserTwoFactor
+    user = db.query(User).filter(User.id == user_id).first()
+    enrollment = db.query(UserTwoFactor).filter(UserTwoFactor.user_id == user_id).first()
+    if not user or not user.is_active or not enrollment or not enrollment.enabled:
+        raise HTTPException(status_code=401, detail="Challenge 2FA invalide")
+
     success, message = _verify(db, user_id, code)
     if not success:
         audit_log(
