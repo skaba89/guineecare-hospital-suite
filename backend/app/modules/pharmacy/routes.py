@@ -221,6 +221,33 @@ def dispense_to_patient(
         raise HTTPException(status_code=404, detail="Produit introuvable")
     enforce_facility_access(current_user, product.facility_id)
 
+    from app.modules.patients.models import Patient
+    from app.modules.admissions.models import Admission
+    from app.modules.clinical.models import ClinicalNote
+
+    patient = db.query(Patient).filter(
+        Patient.id == patient_id,
+        Patient.facility_id == product.facility_id,
+        Patient.status != "DELETED",
+    ).first()
+    if not patient:
+        raise HTTPException(status_code=404, detail="Patient introuvable")
+
+    if admission_id and not db.query(Admission).filter(
+        Admission.id == admission_id,
+        Admission.patient_id == patient_id,
+        Admission.facility_id == product.facility_id,
+    ).first():
+        raise HTTPException(status_code=404, detail="Admission introuvable")
+
+    if prescription_id and not db.query(ClinicalNote).filter(
+        ClinicalNote.id == prescription_id,
+        ClinicalNote.patient_id == patient_id,
+        ClinicalNote.facility_id == product.facility_id,
+        ClinicalNote.note_type == "PRESCRIPTION",
+    ).first():
+        raise HTTPException(status_code=404, detail="Prescription introuvable")
+
     # v2.8.0 — P0-2 fix : row lock SELECT FOR UPDATE pour éviter race condition
     stock = (
         db.query(PharmacyStock)
