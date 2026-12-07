@@ -1,3 +1,4 @@
+import math
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -166,10 +167,15 @@ def create_payment(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     enforce_facility_access(current_user, invoice.facility_id)
-    if payload.amount <= 0:
-        raise HTTPException(status_code=400, detail="Payment amount must be positive")
-    # Inférer facility_id depuis l'invoice si non fourni
-    facility_id = payload.facility_id or invoice.facility_id
+    if not math.isfinite(payload.amount) or payload.amount <= 0:
+        raise HTTPException(status_code=400, detail="Payment amount must be finite and positive")
+    if payload.facility_id is not None and payload.facility_id != invoice.facility_id:
+        raise HTTPException(status_code=403, detail="Payment facility does not match invoice")
+    if invoice.status in {"CANCELLED", "PAID"} or invoice.balance_due <= 0:
+        raise HTTPException(status_code=409, detail="Invoice is not payable")
+    if payload.amount > invoice.balance_due:
+        raise HTTPException(status_code=409, detail="Payment exceeds outstanding balance")
+    facility_id = invoice.facility_id
     payment = Payment(
         facility_id=facility_id,
         invoice_id=invoice_id,
