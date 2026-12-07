@@ -76,8 +76,6 @@ def get_rate_limit_storage():
     if client is None:
         return None
     try:
-        from slowapi.util import get_remote_address  # noqa: F401
-        from slowapi.middleware import RateLimitMiddleware  # noqa: F401
 
         # slowapi wrap redis via un Storage abstrait
         # On utilise directement le backend Redis de limits (dépendance de slowapi)
