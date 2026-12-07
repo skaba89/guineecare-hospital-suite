@@ -226,7 +226,7 @@ def read_patient(
     Sécurité (v2.2.0) : `enforce_facility_access` vérifie que le patient
     appartient à l'établissement de l'utilisateur. Audit log de l'accès.
     """
-    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    patient = db.query(Patient).filter(Patient.id == patient_id, Patient.status != "DELETED").first()
     if not patient:
         raise HTTPException(status_code=404, detail=operation_outcome(
             "error", "not-found", f"Patient/{patient_id} introuvable"
