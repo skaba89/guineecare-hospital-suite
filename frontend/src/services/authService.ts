@@ -82,3 +82,14 @@ export async function logout(): Promise<void> {
     clearToken();
   }
 }
+
+export async function completeMfa(userId: string, challengeToken: string, code: string) {
+  const response = await apiRequest<any>("/auth/2fa/challenge", {
+    method: "POST",
+    body: JSON.stringify({ user_id: userId, challenge_token: challengeToken, code }),
+  });
+  setToken(response.access_token);
+  if (response.refresh_token) setRefreshToken(response.refresh_token);
+  if (response.user) setStoredUser(response.user);
+  return response;
+}
