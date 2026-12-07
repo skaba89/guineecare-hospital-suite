@@ -58,8 +58,28 @@ def health_ready(response: Response, db: Session = Depends(get_db)):
         db_latency_ms = (time.perf_counter() - start) * 1000.0
         checks["database"] = f"ok ({db_latency_ms:.1f} ms)"
     except Exception as e:
-        checks["database"] = f"fail: {e}"
+        checks["database"] = "fail"
         overall_ok = False
+
+    # A configured Redis is a required dependency for shared rate limiting.
+    from app.core.redis import REDIS_URL, get_redis_client
+    if REDIS_URL:
+        redis_client = None
+        try:
+            redis_client = get_redis_client()
+            if redis_client is None:
+                raise RuntimeError("Redis unavailable")
+            from limits.storage import RedisStorage
+            from app.core.limiter import limiter
+            if not isinstance(limiter._limiter.storage, RedisStorage):
+                raise RuntimeError("Shared limiter unavailable")
+            checks["redis"] = "ok"
+        except Exception:
+            checks["redis"] = "fail"
+            overall_ok = False
+        finally:
+            if redis_client is not None:
+                redis_client.close()
 
     if not overall_ok:
         response.status_code = 503
