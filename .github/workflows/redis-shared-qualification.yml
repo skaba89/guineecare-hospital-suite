@@ -1,0 +1,55 @@
+name: redis-shared-qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/redis-shared-qualification.yml'
+      - 'backend/app/core/limiter.py'
+      - 'backend/app/core/redis.py'
+      - 'backend/requirements.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  redis-shared:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ENVIRONMENT: test
+      AUTH_SECRET: isolated-redis-ci-secret
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt 'redis>=5,<6'
+      - name: Verify two independent limiter instances share counters
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          from uuid import uuid4
+          from limits import parse
+          from limits.storage import RedisStorage
+          from app.core.limiter import _build_limiter
+          first, second = _build_limiter(), _build_limiter()
+          assert isinstance(first._limiter.storage, RedisStorage)
+          assert isinstance(second._limiter.storage, RedisStorage)
+          key = uuid4().hex
+          limit = parse("2/minute")
+          assert first._limiter.hit(limit, key)
+          assert second._limiter.hit(limit, key)
+          assert not first._limiter.hit(limit, key)
+          assert not second._limiter.hit(limit, key)
+          print("Shared Redis counter: PASS")
+          PY
