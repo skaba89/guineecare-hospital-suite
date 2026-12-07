@@ -330,8 +330,8 @@ class TestConcurrentPayment:
         assert resp.json()["data"]["invoice"]["status"] == "PAID"
         assert resp.json()["data"]["invoice"]["balance_due"] == 0
 
-    def test_overpayment_clamped_to_zero(self, client, db):
-        """Un paiement supérieur au solde ne doit pas donner un balance_due négatif."""
+    def test_overpayment_rejected_without_financial_mutation(self, client, db):
+        """Un paiement supérieur au solde est refusé sans mutation financière."""
         admin = _make_user(db, role="SUPER_ADMIN")
         facility = _make_facility(db, code="E2E83-OVER")
         patient = _make_patient(db, facility.id)
@@ -355,11 +355,28 @@ class TestConcurrentPayment:
             json={"amount": 80000, "payment_method": "CASH"},
             headers=_headers_for(admin),
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["detail"] == "Payment exceeds outstanding balance"
+        db.expire_all()
+        db.refresh(inv)
+        assert inv.status == "ISSUED"
+        assert inv.balance_due == 50000
+        assert inv.paid_amount == 0
+        from app.modules.billing.models import Payment
+        assert db.query(Payment).filter(Payment.invoice_id == inv.id).count() == 0
+
+        # A valid payment must still work after the rejected attempt.
+        resp = client.post(
+            f"/api/v1/billing/invoices/{inv.id}/payments",
+            json={"amount": 50000, "payment_method": "CASH"},
+            headers=_headers_for(admin),
+        )
+        assert resp.status_code == 200, resp.text
         assert resp.json()["data"]["invoice"]["status"] == "PAID"
         assert resp.json()["data"]["invoice"]["balance_due"] == 0
-        # paid_amount = 80000 (non clamped), mais balance_due = 0 (clamped)
-        # Le statut est PAID car balance_due <= 0.005
+        assert resp.json()["data"]["invoice"]["paid_amount"] == 50000
+        db.expire_all()
+        assert db.query(Payment).filter(Payment.invoice_id == inv.id).count() == 1
 
 
 # ── Admission Close Already Closed ─────────────────────────────────────────
