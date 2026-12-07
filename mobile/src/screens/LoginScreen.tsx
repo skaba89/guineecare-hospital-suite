@@ -29,17 +29,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginScreen() {
-  const { login, loading, error } = useAuth();
+  const { login, loading, error, mfaChallenge, verifyMfa, cancelMfa } = useAuth();
+  const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
   async function handleLogin() {
+    if (mfaChallenge) {
+      if (code.trim()) await verifyMfa(code.trim());
+      return;
+    }
     if (!email.trim() || !password) {
       Alert.alert('Erreur', 'Veuillez saisir votre email et mot de passe.');
       return;
     }
     try {
       await login(email.trim().toLowerCase(), password);
+      setPassword('');
     } catch (e) {
       // Erreur déjà gérée dans le contexte (state.error)
     }
@@ -74,6 +80,11 @@ export function LoginScreen() {
           </View>
 
           <View style={styles.form}>
+            {mfaChallenge ? <>
+              <Text style={styles.label}>Code de vérification ou de secours</Text>
+              <TextInput style={styles.input} value={code} onChangeText={setCode} keyboardType="number-pad" textContentType="oneTimeCode" accessibilityLabel="Code de vérification" />
+              <TouchableOpacity disabled={loading} onPress={() => { cancelMfa(); setCode(""); }}><Text style={styles.demoLinkText}>Retour à la connexion</Text></TouchableOpacity>
+            </> : <>
             <Text style={styles.label}>Email</Text>
             <TextInput
               style={styles.input}
@@ -99,6 +110,7 @@ export function LoginScreen() {
               onSubmitEditing={handleLogin}
             />
 
+            </>}
             {error && (
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>{error}</Text>
@@ -111,11 +123,11 @@ export function LoginScreen() {
               disabled={loading}
             >
               <Text style={styles.buttonText}>
-                {loading ? 'Connexion…' : 'Se connecter'}
+                {loading ? 'Connexion…' : mfaChallenge ? 'Vérifier le code' : 'Se connecter'}
               </Text>
             </TouchableOpacity>
 
-            {isDev && (
+            {isDev && !mfaChallenge && (
               <TouchableOpacity onPress={fillDemo} style={styles.demoLink}>
                 <Text style={styles.demoLinkText}>
                   Utiliser les identifiants démo
@@ -125,7 +137,7 @@ export function LoginScreen() {
           </View>
 
           <View style={styles.footer}>
-            <Text style={styles.footerText}>v2.8.0 · CHU Donka · Ministère de la Santé</Text>
+            <Text style={styles.footerText}>GuinéeCare · DSIG Consulting</Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
