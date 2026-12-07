@@ -1,3 +1,4 @@
+import math
 from datetime import datetime
 from app.core.datetime import utcnow
 
@@ -77,15 +78,20 @@ def create_stock_movement(
     current_user: User = Depends(require_permission("pharmacy.manage")),
 ):
     enforce_facility_access(current_user, payload.facility_id)
+    if not math.isfinite(payload.quantity) or payload.quantity <= 0:
+        raise HTTPException(status_code=422, detail="Quantity must be finite and positive")
 
-    product = db.query(PharmacyProduct).filter(PharmacyProduct.id == payload.product_id).first()
+    product = db.query(PharmacyProduct).filter(
+        PharmacyProduct.id == payload.product_id,
+        PharmacyProduct.facility_id == payload.facility_id,
+    ).with_for_update().first()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
 
     stock = db.query(PharmacyStock).filter(
         PharmacyStock.facility_id == payload.facility_id,
         PharmacyStock.product_id == payload.product_id,
-    ).first()
+    ).with_for_update().first()
     if not stock:
         stock = PharmacyStock(
             facility_id=payload.facility_id,
@@ -206,7 +212,7 @@ def dispense_to_patient(
         quantity = float(quantity)
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="quantity doit être un nombre")
-    if quantity <= 0:
+    if not math.isfinite(quantity) or quantity <= 0:
         raise HTTPException(status_code=422, detail="quantity doit être > 0")
 
     # Vérifier que le produit existe et appartient à l'établissement
