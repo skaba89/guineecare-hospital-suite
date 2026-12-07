@@ -349,34 +349,43 @@ class TestConcurrentPayment:
         db.commit()
         db.refresh(inv)
 
+        invoice_id = inv.id
+        headers = _headers_for(admin)
+
         # Paiement de 80000 (supérieur au solde de 50000)
         resp = client.post(
-            f"/api/v1/billing/invoices/{inv.id}/payments",
+            f"/api/v1/billing/invoices/{invoice_id}/payments",
             json={"amount": 80000, "payment_method": "CASH"},
-            headers=_headers_for(admin),
+            headers=headers,
         )
         assert resp.status_code == 409, resp.text
         assert resp.json()["detail"] == "Payment exceeds outstanding balance"
         db.expire_all()
-        db.refresh(inv)
+        inv = db.get(Invoice, invoice_id)
+        assert inv is not None
         assert inv.status == "ISSUED"
         assert inv.balance_due == 50000
         assert inv.paid_amount == 0
         from app.modules.billing.models import Payment
-        assert db.query(Payment).filter(Payment.invoice_id == inv.id).count() == 0
+        assert db.query(Payment).filter(Payment.invoice_id == invoice_id).count() == 0
 
         # A valid payment must still work after the rejected attempt.
         resp = client.post(
-            f"/api/v1/billing/invoices/{inv.id}/payments",
+            f"/api/v1/billing/invoices/{invoice_id}/payments",
             json={"amount": 50000, "payment_method": "CASH"},
-            headers=_headers_for(admin),
+            headers=headers,
         )
         assert resp.status_code == 200, resp.text
         assert resp.json()["data"]["invoice"]["status"] == "PAID"
         assert resp.json()["data"]["invoice"]["balance_due"] == 0
         assert resp.json()["data"]["invoice"]["paid_amount"] == 50000
         db.expire_all()
-        assert db.query(Payment).filter(Payment.invoice_id == inv.id).count() == 1
+        settled = db.get(Invoice, invoice_id)
+        assert settled is not None
+        assert settled.paid_amount == 50000
+        assert settled.balance_due == 0
+        assert settled.status == "PAID"
+        assert db.query(Payment).filter(Payment.invoice_id == invoice_id).count() == 1
 
 
 # ── Admission Close Already Closed ─────────────────────────────────────────
