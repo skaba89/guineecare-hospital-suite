@@ -195,16 +195,40 @@ api.interceptors.response.use(
 
 // --- Auth API ---
 
-export async function login(email: string, password: string): Promise<AuthSession> {
-  const resp = await api.post('/auth/login', { email, password });
+export type MfaChallenge = { requires_2fa: true; user_id: string; challenge_token: string };
+
+export function isMfaChallenge(value: AuthSession | MfaChallenge): value is MfaChallenge {
+  return 'requires_2fa' in value && value.requires_2fa === true;
+}
+
+async function persistAuthenticatedResponse(data: any): Promise<AuthSession> {
+  if (!data.access_token || !data.refresh_token || !data.user?.id) {
+    throw new Error('Réponse de connexion invalide.');
+  }
   const newSession: AuthSession = {
-    access_token: resp.data.access_token,
-    refresh_token: resp.data.refresh_token,
-    token_type: resp.data.token_type || 'bearer',
-    user: resp.data.user,
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    token_type: data.token_type || 'bearer',
+    user: data.user,
   };
   await saveSession(newSession);
   return newSession;
+}
+
+export async function login(email: string, password: string): Promise<AuthSession | MfaChallenge> {
+  const resp = await axios.post(`${API_BASE_URL}/auth/login`, { email, password }, { timeout: 15000 });
+  if (resp.data.requires_2fa === true) {
+    if (!resp.data.user_id || !resp.data.challenge_token) throw new Error('Challenge MFA invalide.');
+    return { requires_2fa: true, user_id: resp.data.user_id, challenge_token: resp.data.challenge_token };
+  }
+  return persistAuthenticatedResponse(resp.data);
+}
+
+export async function completeMfa(challenge: MfaChallenge, code: string): Promise<AuthSession> {
+  const resp = await axios.post(`${API_BASE_URL}/auth/2fa/challenge`, {
+    user_id: challenge.user_id, challenge_token: challenge.challenge_token, code,
+  }, { timeout: 15000 });
+  return persistAuthenticatedResponse(resp.data);
 }
 
 export async function logout(): Promise<void> {

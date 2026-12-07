@@ -30,6 +30,9 @@ import {
 } from '../types';
 import {
   login as apiLogin,
+  completeMfa,
+  isMfaChallenge,
+  type MfaChallenge,
   logout as apiLogout,
   loadSession,
   clearSession,
@@ -120,6 +123,9 @@ type AuthState = {
 type AuthContextValue = AuthState & {
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  mfaChallenge: MfaChallenge | null;
+  verifyMfa: (code: string) => Promise<void>;
+  cancelMfa: () => void;
   unlockWithBiometric: () => Promise<boolean>;
   enableBiometric: () => Promise<void>;
   disableBiometric: () => Promise<void>;
@@ -137,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isLocked: false,
     error: null,
   });
+  const [mfaChallenge, setMfaChallenge] = useState<MfaChallenge | null>(null);
   const [isBiometricEnabled, setIsBiometricEnabled] = useState(false);
   const [hasBiometricHardware, setHasBiometricHardware] = useState(false);
 
@@ -227,6 +234,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const session = await apiLogin(email, password);
+      if (isMfaChallenge(session)) {
+        setMfaChallenge(session);
+        setState({ user: null, session: null, loading: false, isLocked: false, error: null });
+        return;
+      }
+      setMfaChallenge(null);
       setState({
         user: session.user,
         session,
@@ -248,7 +261,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const verifyMfa = useCallback(async (code: string) => {
+    if (!mfaChallenge) return;
+    setState(s => ({ ...s, loading: true, error: null }));
+    try {
+      const session = await completeMfa(mfaChallenge, code);
+      setMfaChallenge(null);
+      setState({ user: session.user, session, loading: false, isLocked: false, error: null });
+    } catch (e) {
+      setState(s => ({ ...s, loading: false, error: mapLoginError(e) }));
+    }
+  }, [mfaChallenge]);
+
+  const cancelMfa = useCallback(() => {
+    setMfaChallenge(null);
+    setState(s => ({ ...s, error: null }));
+  }, []);
+
   const logout = useCallback(async () => {
+    setMfaChallenge(null);
     await apiLogout();
     setState({
       user: null,
@@ -299,6 +330,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value: AuthContextValue = {
     ...state,
     login,
+    mfaChallenge,
+    verifyMfa,
+    cancelMfa,
     logout,
     unlockWithBiometric,
     enableBiometric,
