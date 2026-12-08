@@ -232,7 +232,7 @@ def get_patient_history(
 
     Utilisé par la page Dossier Patient pour afficher une timeline unifiée.
     """
-    row = db.query(Patient).filter(Patient.id == patient_id).first()
+    row = db.query(Patient).filter(Patient.id == patient_id, Patient.status != "DELETED").first()
     if not row:
         raise HTTPException(status_code=404, detail="Patient not found")
     enforce_facility_access(current_user, row.facility_id)
@@ -250,9 +250,16 @@ def get_patient_history(
     # v2.8.9 — perf : limiter à 50 events max par type pour éviter de tout charger
     # + utiliser .limit() sur chaque requête
     events: list[dict] = []
+    from app.modules.rbac.models import RolePermission
+    permissions = {item.permission_code for item in db.query(RolePermission)
+                   .filter(RolePermission.role_code == current_user.role).all()}
+
+    def allowed(permission):
+        return current_user.role == "SUPER_ADMIN" or permission in permissions
+
 
     # Admissions (limit 50)
-    for adm in tenant_query(db, Admission, current_user).filter(Admission.patient_id == patient_id, Admission.facility_id == row.facility_id).order_by(Admission.admitted_at.desc()).limit(50).all():
+    for adm in (tenant_query(db, Admission, current_user).filter(Admission.patient_id == patient_id, Admission.facility_id == row.facility_id).order_by(Admission.admitted_at.desc()).limit(50).all() if allowed("admission.read") else []):
         events.append({
             "type": "admission",
             "date": adm.admitted_at.isoformat() if getattr(adm, "admitted_at", None) else None,
@@ -297,7 +304,7 @@ def get_patient_history(
         })
 
     # Demandes laboratoire (limit 50)
-    for lab in tenant_query(db, LabOrder, current_user).filter(LabOrder.patient_id == patient_id, LabOrder.facility_id == row.facility_id).order_by(LabOrder.ordered_at.desc()).limit(50).all():
+    for lab in (tenant_query(db, LabOrder, current_user).filter(LabOrder.patient_id == patient_id, LabOrder.facility_id == row.facility_id).order_by(LabOrder.ordered_at.desc()).limit(50).all() if allowed("lab.read") else []):
         events.append({
             "type": "lab_order",
             "date": lab.ordered_at.isoformat() if getattr(lab, "ordered_at", None) else None,
@@ -311,7 +318,7 @@ def get_patient_history(
         })
 
     # Demandes imagerie (limit 50)
-    for img in tenant_query(db, ImagingOrder, current_user).filter(ImagingOrder.patient_id == patient_id, ImagingOrder.facility_id == row.facility_id).order_by(ImagingOrder.ordered_at.desc()).limit(50).all():
+    for img in (tenant_query(db, ImagingOrder, current_user).filter(ImagingOrder.patient_id == patient_id, ImagingOrder.facility_id == row.facility_id).order_by(ImagingOrder.ordered_at.desc()).limit(50).all() if allowed("imaging.read") else []):
         events.append({
             "type": "imaging_order",
             "date": img.ordered_at.isoformat() if getattr(img, "ordered_at", None) else None,
@@ -326,7 +333,7 @@ def get_patient_history(
         })
 
     # Factures
-    for inv in tenant_query(db, Invoice, current_user).filter(Invoice.patient_id == patient_id, Invoice.facility_id == row.facility_id).order_by(Invoice.created_at.desc()).limit(50).all():
+    for inv in (tenant_query(db, Invoice, current_user).filter(Invoice.patient_id == patient_id, Invoice.facility_id == row.facility_id).order_by(Invoice.created_at.desc()).limit(50).all() if allowed("billing.read") else []):
         events.append({
             "type": "invoice",
             "date": inv.created_at.isoformat() if getattr(inv, "created_at", None) else None,
