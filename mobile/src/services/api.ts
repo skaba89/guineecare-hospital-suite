@@ -369,24 +369,37 @@ export async function markNotificationRead(id: string): Promise<void> {
 // --- Dashboard KPIs (via /reporting/dashboard ou agrégat custom) ---
 
 export async function getDashboardKPIs(): Promise<DashboardKPIs> {
-  // Le backend expose /reporting/dashboard pour les admin
-  // Pour les autres rôles, on agrège depuis plusieurs endpoints
-  try {
-    const resp = await api.get('/reporting/dashboard');
-    return resp.data;
-  } catch {
-    // Fallback : valeurs à zéro si l'endpoint n'est pas accessible
-    return {
-      patients_total: 0,
-      admissions_active: 0,
-      beds_occupied: 0,
-      emergencies_in_progress: 0,
-      pending_lab_results: 0,
-      pending_imaging: 0,
-      revenue_today: 0,
-      outstanding_balance: 0,
-    };
-  }
+  const count = async (path: string): Promise<number | undefined> => {
+    try {
+      const { data } = await api.get(path);
+      return typeof data.total === 'number' && Number.isFinite(data.total) ? data.total : undefined;
+    } catch { return undefined; }
+  };
+  const sumCounts = async (paths: string[]) => {
+    const values = await Promise.all(paths.map(count));
+    return values.every(v => v !== undefined) ? values.reduce<number>((sum, v) => sum + (v ?? 0), 0) : undefined;
+  };
+  const finance = async () => {
+    try {
+      const { data } = await api.get('/billing/dashboard');
+      const value = data.data;
+      return {
+        revenue_today: Number.isFinite(value?.revenue_today) ? value.revenue_today as number : undefined,
+        outstanding_balance: Number.isFinite(value?.outstanding_total) ? value.outstanding_total as number : undefined,
+      };
+    } catch { return {}; }
+  };
+  const [patients, admissions, beds, emergencies, lab, imaging, money] = await Promise.all([
+    count('/patients?page_size=1'),
+    count('/admissions?status=OPEN&page_size=1'),
+    count('/hospitalization/beds?bed_status=OCCUPIED&page_size=1'),
+    count('/emergency/queue?page_size=1'),
+    sumCounts(['ORDERED', 'SAMPLE_COLLECTED', 'RESULT_ENTERED'].map(status => '/laboratory/orders?page_size=1&status=' + status)),
+    count('/imaging/orders?status=PENDING&page_size=1'),
+    finance(),
+  ]);
+  return { patients_total: patients, admissions_active: admissions, beds_occupied: beds,
+    emergencies_in_progress: emergencies, pending_lab_results: lab, pending_imaging: imaging, ...money };
 }
 
 // --- Push notification registration ---
