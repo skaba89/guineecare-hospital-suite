@@ -39,8 +39,12 @@ export function DashboardScreen() {
     try {
       const data = await getDashboardKPIs();
       setKpis(data);
+      if (Object.values(data).some(v => v === undefined) || Object.keys(data).length < 8) {
+        setError('Certains indicateurs sont indisponibles (réseau ou droits). Actualisez pour réessayer.');
+      }
     } catch (e: any) {
-      setError(e?.message || 'Erreur de chargement');
+      setKpis(null);
+      setError('Indicateurs indisponibles. Actualisez pour réessayer.');
     } finally {
       setLoading(false);
     }
@@ -90,13 +94,13 @@ export function DashboardScreen() {
 
         <View style={styles.kpiGrid}>
           <KpiCard
-            label="Patients actifs"
+            label="Patients enregistrés"
             value={kpis?.patients_total}
             icon="people"
             color="#0ea5e9"
           />
           <KpiCard
-            label="Admissions en cours"
+            label="Admissions ouvertes"
             value={kpis?.admissions_active}
             icon="log-in"
             color="#10b981"
@@ -120,7 +124,7 @@ export function DashboardScreen() {
           <TaskRow
             icon="flask"
             color="#7c3aed"
-            label="Résultats labo à valider"
+            label="Demandes labo en attente"
             count={kpis?.pending_lab_results}
           />
           <TaskRow
@@ -131,20 +135,20 @@ export function DashboardScreen() {
           />
         </View>
 
-        {kpis && (kpis.revenue_today > 0 || kpis.outstanding_balance > 0) && (
+        {kpis && (kpis.revenue_today !== undefined || kpis.outstanding_balance !== undefined) && (
           <>
             <Text style={styles.sectionTitle}>Finances</Text>
             <View style={styles.financeCard}>
               <View style={styles.financeRow}>
                 <Text style={styles.financeLabel}>Recette du jour</Text>
                 <Text style={[styles.financeValue, { color: '#10b981' }]}>
-                  {kpis.revenue_today.toLocaleString('fr-FR')} GNF
+                  {kpis.revenue_today?.toLocaleString('fr-FR') ?? '—'} GNF
                 </Text>
               </View>
               <View style={[styles.financeRow, { borderBottomWidth: 0 }]}>
                 <Text style={styles.financeLabel}>Créances impayées</Text>
                 <Text style={[styles.financeValue, { color: '#dc2626' }]}>
-                  {kpis.outstanding_balance.toLocaleString('fr-FR')} GNF
+                  {kpis.outstanding_balance?.toLocaleString('fr-FR') ?? '—'} GNF
                 </Text>
               </View>
             </View>
@@ -205,7 +209,7 @@ function TaskRow({
       <Text style={styles.taskLabel}>{label}</Text>
       <View style={[styles.taskBadge, count ? { backgroundColor: color } : { backgroundColor: '#e2e8f0' }]}>
         <Text style={[styles.taskBadgeText, !count && { color: '#94a3b8' }]}>
-          {count ?? 0}
+          {count ?? '—'}
         </Text>
       </View>
     </View>
