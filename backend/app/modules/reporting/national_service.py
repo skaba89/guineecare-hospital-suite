@@ -275,7 +275,7 @@ def compute_national_dashboard(
     # v2.8.8 — perf : GROUP BY au lieu de N+1 (1 requête au lieu de N)
     by_region = []
     if not region:
-        facilities_all = _facility_filter(db, current_user, None, None, None, None).all()
+        facilities_all = _facility_filter(db, current_user, region, prefecture, commune, facility_id).all()
         region_map: dict[str, dict] = {}
         for f in facilities_all:
             r = f.region or "Non renseignée"
@@ -284,17 +284,20 @@ def compute_national_dashboard(
             region_map[r]["facilities_count"] += 1
         # v2.8.8 — 1 seule requête avec JOIN + GROUP BY au lieu de N requêtes
         from sqlalchemy import func as sa_func
-        region_counts = (
+        region_query = (
             db.query(Facility.region, sa_func.count(Patient.id))
             .join(Patient, Patient.facility_id == Facility.id)
             .filter(Facility.id.in_([f.id for f in facilities_all]))
-            .group_by(Facility.region)
-            .all()
         )
+        if period_start:
+            region_query = region_query.filter(Patient.created_at >= period_start)
+        if period_end:
+            region_query = region_query.filter(Patient.created_at < period_end)
+        region_counts = region_query.group_by(Facility.region).all()
         for r_name, cnt in region_counts:
             r_key = r_name or "Non renseignée"
             if r_key in region_map:
-                region_map[r_key]["patients_count"] = cnt
+                region_map[r_key]["patients_count"] += cnt
         by_region = sorted(region_map.values(), key=lambda x: x["patients_count"], reverse=True)
 
     # ── Répartition par catégorie d'établissement ──
