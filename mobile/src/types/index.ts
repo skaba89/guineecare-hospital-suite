@@ -115,14 +115,14 @@ export interface NotificationItem {
 }
 
 export interface DashboardKPIs {
-  patients_total: number;
-  admissions_active: number;
-  beds_occupied: number;
-  emergencies_in_progress: number;
-  pending_lab_results: number;
-  pending_imaging: number;
-  revenue_today: number;
-  outstanding_balance: number;
+  patients_total?: number;
+  admissions_active?: number;
+  beds_occupied?: number;
+  emergencies_in_progress?: number;
+  pending_lab_results?: number;
+  pending_imaging?: number;
+  revenue_today?: number;
+  outstanding_balance?: number;
 }
 
 export interface ApiError {
