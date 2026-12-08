@@ -105,21 +105,25 @@ async function refreshAccessToken(): Promise<string | null> {
   if (!session?.refresh_token) return null;
   if (refreshPromise) return refreshPromise;
 
+  const originalSession = session;
   refreshPromise = (async () => {
     try {
       const resp = await axios.post(`${API_BASE_URL}/auth/refresh`, {
-        refresh_token: session!.refresh_token,
-      });
+        refresh_token: originalSession.refresh_token,
+      }, { timeout: 15000 });
+      if (session !== originalSession) return null;
       const newSession: AuthSession = {
-        ...session!,
+        ...originalSession,
         access_token: resp.data.access_token,
-        refresh_token: resp.data.refresh_token || session!.refresh_token,
-        user: resp.data.user || session!.user,
+        refresh_token: resp.data.refresh_token || originalSession.refresh_token,
+        user: resp.data.user || originalSession.user,
       };
       await saveSession(newSession);
       return newSession.access_token;
     } catch (e) {
-      console.warn('Refresh failed, clearing session:', e);
+      if (session !== originalSession) return null;
+      if (axios.isAxiosError(e) && (!e.response || e.response.status >= 500)) return null;
+      console.warn('Refresh failed, clearing session');
       await clearSession();
       // v2.7.0 — Phase 7 : notifier AuthContext pour synchroniser React state
       if (onSessionLost) {
@@ -162,6 +166,7 @@ api.interceptors.response.use(
       _networkRetried?: number;
     };
 
+    if (!originalRequest) return Promise.reject(error);
     // 1. Refresh token sur 401 (une seule fois)
     if (error.response?.status === 401 && !originalRequest._retried && session?.refresh_token) {
       originalRequest._retried = true;
