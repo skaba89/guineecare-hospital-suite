@@ -10,6 +10,10 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.tenant import apply_tenant_context_after_begin, bind_tenant_context
+# Register the application models (including transitive foreign-key targets)
+# without invoking init_db or creating tables under the restricted role.
+import app.db.init_db  # noqa: F401
+from app.db.base import Base
 from app.modules.billing.models import Invoice, Payment
 from app.modules.billing.routes import create_payment
 from app.modules.billing.schemas import PaymentCreate
@@ -18,6 +22,10 @@ from app.modules.patients.models import Patient
 from app.modules.users.models import User
 
 def main():
+    # Resolve all foreign keys used by the fixture before opening transactions.
+    for name in ("invoices", "admissions", "departments", "payments", "users", "patients"):
+        for key in Base.metadata.tables[name].foreign_keys:
+            assert key.column is not None
     owner = create_engine(os.environ["DATABASE_URL"])
     app = create_engine(os.environ["APP_DATABASE_URL"], pool_size=4, max_overflow=0)
     factory = sessionmaker(bind=app, expire_on_commit=False)
