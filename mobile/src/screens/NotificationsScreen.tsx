@@ -121,7 +121,7 @@ export function NotificationsScreen() {
               })}
             </Text>
           </View>
-          <Text style={[styles.title, isUnread && styles.titleUnread]} numberOfLines={2}>
+          <Text style={[styles.notifTitle, isUnread && styles.titleUnread]} numberOfLines={2}>
             {item.title}
           </Text>
           {item.body && (
@@ -221,7 +221,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   date: { fontSize: 11, color: '#94a3b8' },
-  title: { fontSize: 14, fontWeight: '600', color: '#475569', marginTop: 4 },
+  notifTitle: { fontSize: 14, fontWeight: '600', color: '#475569', marginTop: 4 },
   titleUnread: { color: '#0f172a', fontWeight: '700' },
   body: { fontSize: 13, color: '#64748b', marginTop: 4 },
   notifFooter: {
