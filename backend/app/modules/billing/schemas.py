@@ -22,14 +22,7 @@ class PaymentCreate(BaseModel):
     facility_id: str | None = None  # auto-inféré depuis l'invoice si absent
     amount: float
     payment_method: str
-    idempotency_key: str | None = Field(default=None, min_length=16, max_length=128, pattern=r'^[A-Za-z0-9._:-]+
-
-
-# v2.8.1 — P1-6 : Pydantic schema pour annulation facture
-
-class InvoiceCancelCreate(BaseModel):
-    reason: str
-)
+    idempotency_key: str | None = Field(default=None, min_length=16, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
 
 # v2.8.1 — P1-6 : Pydantic schema pour annulation facture
