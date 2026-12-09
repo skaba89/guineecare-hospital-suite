@@ -14,7 +14,7 @@
  */
 import * as SecureStore from 'expo-secure-store';
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
-import { AuthSession, User } from '../types';
+import { AuthSession, User, Patient, DashboardKPIs } from '../types';
 
 // Endpoints supportés par l'app mobile (sous-ensemble du backend)
 const API_BASE_URL =
