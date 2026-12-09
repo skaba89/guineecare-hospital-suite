@@ -26,18 +26,15 @@
  *     await createMeasurement(payload);
  *   }
  */
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import NetInfo from '@react-native-community/netinfo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { api } from '../services/api';
+// Automatic replay is disabled until server idempotency and secure scoped storage are qualified.
 import { PendingMutation } from '../types';
 
 const QUEUE_KEY = 'guineecare_offline_queue';
 const CONFLICTS_KEY = 'guineecare_offline_conflicts';
 
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 async function loadQueue(): Promise<PendingMutation[]> {
   try {
@@ -68,9 +65,6 @@ async function saveConflicts(conflicts: PendingMutation[]): Promise<void> {
 }
 
 // v2.7.0 — Phase 7 : backoff exponentiel (2s, 4s, 8s, 16s, 30s max)
-function backoffDelay(retryCount: number): number {
-  return Math.min(30000, 2000 * Math.pow(2, retryCount));
-}
 
 export type SyncResult = {
   succeeded: number;
@@ -82,11 +76,11 @@ export function useOfflineSync() {
   const [isOnline, setIsOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const [conflictsCount, setConflictsCount] = useState(0);
-  const [syncing, setSyncing] = useState(false);
+  const syncing = false;
   const [lastSyncResult, setLastSyncResult] = useState<SyncResult | null>(null);
 
   // v2.7.0 — Phase 7 : ref pour éviter 2 syncs parallèles (race condition)
-  const syncingRef = useRef(false);
+
 
   // Souscrire à l'état réseau
   useEffect(() => {
@@ -95,7 +89,7 @@ export function useOfflineSync() {
       setIsOnline(online);
       if (online) {
         // Tenter de synchroniser dès qu'on repasse online
-        forceSync();
+        // Legacy pending writes require supervised reconciliation, never automatic replay.
       }
     });
     // Charger la queue initiale + conflicts
@@ -114,23 +108,12 @@ export function useOfflineSync() {
    */
   const enqueue = useCallback(
     async (
-      method: 'POST' | 'PATCH' | 'DELETE',
-      path: string,
-      body?: any
+      _method: 'POST' | 'PATCH' | 'DELETE',
+      _path: string,
+      _body?: any
     ): Promise<PendingMutation> => {
-      const mutation: PendingMutation = {
-        id: generateId(),
-        method,
-        path,
-        body,
-        created_at: new Date().toISOString(),
-        retry_count: 0,
-      };
-      const q = await loadQueue();
-      q.push(mutation);
-      await saveQueue(q);
-      setPendingCount(q.length);
-      return mutation;
+      // Do not store new clinical or financial payloads in unencrypted AsyncStorage.
+      throw new Error('Saisie hors ligne non qualifiée. Utilisez la procédure de continuité validée par votre établissement.');
     },
     []
   );
@@ -144,78 +127,14 @@ export function useOfflineSync() {
    * - Verrou syncingRef pour éviter 2 syncs parallèles
    */
   const forceSync = useCallback(async (): Promise<SyncResult> => {
-    // v2.7.0 — Phase 7 : verrou anti-race
-    if (syncingRef.current) {
-      return lastSyncResult || { succeeded: 0, failed: 0, conflicts: 0 };
-    }
-    syncingRef.current = true;
-
     const queue = await loadQueue();
-    if (queue.length === 0) {
-      setPendingCount(0);
-      syncingRef.current = false;
-      const result = { succeeded: 0, failed: 0, conflicts: 0 };
-      setLastSyncResult(result);
-      return result;
-    }
-
-    setSyncing(true);
-    const stillPending: PendingMutation[] = [];
-    const newConflicts: PendingMutation[] = [];
-    let succeeded = 0;
-    let failed = 0;
-    let conflictsCount = 0;
-
-    for (const mutation of queue) {
-      try {
-        const config: any = { method: mutation.method.toLowerCase(), url: mutation.path };
-        if (mutation.body) {
-          config.data = mutation.body;
-        }
-        await api.request(config);
-        succeeded++;
-      } catch (e: any) {
-        const status = e?.response?.status;
-
-        if (status === 409) {
-          // v2.7.0 — Phase 7 : conflit → déplacer vers conflicts (P0-2)
-          // Au lieu de dropper silencieusement, on conserve pour résolution manuelle
-          mutation.retry_count += 1;
-          newConflicts.push(mutation);
-          conflictsCount++;
-        } else if (status && status >= 400 && status < 500 && status !== 409) {
-          // 4xx (sauf 409) = erreur client définitive → abandonner
-          failed++;
-        } else {
-          // 5xx ou erreur réseau → garder dans la queue avec backoff
-          mutation.retry_count += 1;
-          if (mutation.retry_count < 5) {
-            // v2.7.0 — Phase 7 : backoff exponentiel entre retries (P1-2)
-            const delay = backoffDelay(mutation.retry_count - 1);
-            await new Promise(resolve => setTimeout(resolve, delay));
-            stillPending.push(mutation);
-          } else {
-            // Trop de retries : abandonner
-            failed++;
-          }
-        }
-      }
-    }
-
-    // Sauvegarder la queue restante + nouveaux conflits
-    await saveQueue(stillPending);
-    const existingConflicts = await loadConflicts();
-    await saveConflicts([...existingConflicts, ...newConflicts]);
-
-    setPendingCount(stillPending.length);
-    setConflictsCount(existingConflicts.length + newConflicts.length);
-    setSyncing(false);
-    syncingRef.current = false;
-
-    const result: SyncResult = { succeeded, failed, conflicts: conflictsCount };
+    setPendingCount(queue.length);
+    // An unknown server outcome must never be treated as a failed write safe to retry.
+    // Keep legacy records intact for a supervised recovery; no HTTP write is issued.
+    const result = { succeeded: 0, failed: queue.length, conflicts: 0 };
     setLastSyncResult(result);
     return result;
-  }, [lastSyncResult]);
+  }, []);
 
   /**
    * Vide la queue (utilisable dans l'écran Profile comme "purger les données offline").
@@ -237,7 +156,8 @@ export function useOfflineSync() {
    * v2.7.0 — Phase 7 : récupère la liste des conflits pour résolution UI.
    */
   const getConflicts = useCallback(async (): Promise<PendingMutation[]> => {
-    return await loadConflicts();
+    // Legacy records may belong to a prior account and contain sensitive payloads.
+    return [];
   }, []);
 
   return {
