@@ -2,7 +2,7 @@ from app.core.datetime import utcnow
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, String
+from sqlalchemy import Column, DateTime, Float, ForeignKey, String, UniqueConstraint
 
 from app.db.base import Base
 
@@ -42,6 +42,8 @@ class Invoice(Base):
 
 class Payment(Base):
     __tablename__ = "payments"
+    __table_args__ = (UniqueConstraint("invoice_id", "idempotency_key", name="uq_payment_invoice_idempotency"),)
+    idempotency_key = Column(String(128), nullable=True)
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
     facility_id = Column(String(36), ForeignKey('facilities.id'), nullable=False, index=True)

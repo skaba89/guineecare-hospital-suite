@@ -182,6 +182,16 @@ def create_payment(
         raise HTTPException(status_code=400, detail="Payment amount must be finite and positive")
     if payload.facility_id is not None and payload.facility_id != invoice.facility_id:
         raise HTTPException(status_code=403, detail="Payment facility does not match invoice")
+    if payload.idempotency_key:
+        previous = db.query(Payment).filter(
+            Payment.invoice_id == invoice_id,
+            Payment.facility_id == invoice.facility_id,
+            Payment.idempotency_key == payload.idempotency_key,
+        ).first()
+        if previous:
+            if previous.amount != payload.amount or previous.payment_method != payload.payment_method:
+                raise HTTPException(status_code=409, detail="Idempotency key already used with different payment")
+            return {"data": {"payment": previous, "invoice": invoice}, "message": "payment already recorded"}
     if invoice.status in {"CANCELLED", "PAID"} or invoice.balance_due <= 0:
         raise HTTPException(status_code=409, detail="Invoice is not payable")
     if payload.amount > invoice.balance_due:
@@ -193,6 +203,7 @@ def create_payment(
         amount=payload.amount,
         payment_method=payload.payment_method,
         received_by=current_user.id,
+        idempotency_key=payload.idempotency_key,
     )
     invoice.paid_amount += payload.amount
     invoice.balance_due = max(invoice.net_amount - invoice.paid_amount, 0)
