@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DollarSign,
   FileText,
@@ -902,8 +902,6 @@ function PaymentsTab({
   onCreated: () => void;
 }) {
   const t = useT();
-  const options = buildOptions(lookups);
-  const facilityId = firstValue(options.facilities);
 
   const [payments, setPayments] = useState<Row[]>([]);
   const [invoices, setInvoices] = useState<Row[]>([]);
@@ -916,6 +914,9 @@ function PaymentsTab({
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("CASH");
   const [reference, setReference] = useState("");
+  const pendingPayment = useRef<{ invoiceId: string; amount: number; method: string; key: string } | null>(null);
+  const inFlight = useRef(false);
+  const [uncertain, setUncertain] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -945,7 +946,7 @@ function PaymentsTab({
     (inv) =>
       inv.status === "ISSUED" ||
       inv.status === "PARTIALLY_PAID" ||
-      inv.status === "DRAFT"
+      inv.id === pendingPayment.current?.invoiceId
   );
 
   const invoiceOptions = unpaidInvoices.map((inv) => {
@@ -967,20 +968,36 @@ function PaymentsTab({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!invoiceId || !amount || parseFloat(amount) <= 0) {
-      showToast("Veuillez sélectionner une facture et saisir un montant.", "error");
+    if (inFlight.current) return;
+    const value = Number(amount);
+    if (!invoiceId || !Number.isFinite(value) || value <= 0) {
+      showToast("Veuillez sélectionner une facture et saisir un montant valide.", "error");
       return;
     }
+    const previous = pendingPayment.current;
+    if (previous && (previous.invoiceId !== invoiceId || previous.amount !== value || previous.method !== method)) {
+      showToast("Une opération reste à vérifier. Réessayez avec les mêmes paramètres.", "error");
+      return;
+    }
+    if (!previous && typeof globalThis.crypto?.randomUUID !== "function") {
+      showToast("Contexte sécurisé requis pour enregistrer le paiement.", "error");
+      return;
+    }
+    const operation = previous ?? { invoiceId, amount: value, method, key: globalThis.crypto.randomUUID() };
+    pendingPayment.current = operation;
+    inFlight.current = true;
     setSubmitting(true);
     try {
-      await apiRequest(`/billing/invoices/${invoiceId}/payments`, {
+      await apiRequest(`/billing/invoices/${operation.invoiceId}/payments`, {
         method: "POST",
         body: JSON.stringify({
-          facility_id: facilityId,
-          amount: parseFloat(amount),
-          payment_method: method,
+          amount: operation.amount,
+          payment_method: operation.method,
+          idempotency_key: operation.key,
         }),
       });
+      pendingPayment.current = null;
+      setUncertain(false);
       showToast("Paiement enregistré avec succès.", "success");
       setInvoiceId("");
       setAmount("");
@@ -989,9 +1006,11 @@ function PaymentsTab({
       setShowForm(false);
       onCreated();
       loadData();
-    } catch (err: any) {
-      showToast(err.message || "Erreur lors du paiement.", "error");
+    } catch {
+      setUncertain(true);
+      showToast("Résultat non confirmé. Réessayez cette même opération sans modifier ses paramètres, ou faites vérifier le journal de caisse.", "error");
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -1022,6 +1041,7 @@ function PaymentsTab({
           className="primary-button"
           style={{ display: "flex", alignItems: "center", gap: "6px" }}
           onClick={() => setShowForm(!showForm)}
+          disabled={submitting || uncertain}
         >
           <Plus size={16} />
           {showForm ? t("action.cancel") : t("finance.payments.new")}
@@ -1031,12 +1051,14 @@ function PaymentsTab({
       {showForm && (
         <div className="card form-card">
           <h3 style={{ marginBottom: "16px" }}>{t("finance.payments.new")}</h3>
+          {uncertain && <p role="alert">Paiement non confirmé. Conservez cet écran et réessayez avec les mêmes paramètres. Avant de quitter, vérifiez le journal de caisse.</p>}
           <form onSubmit={handleSubmit}>
             <div className="form-grid">
               <label className="form-control">
                 Facture *
                 <select
                   value={invoiceId}
+                  disabled={submitting || uncertain}
                   onChange={(e) => handleInvoiceChange(e.target.value)}
                   required
                 >
@@ -1054,6 +1076,7 @@ function PaymentsTab({
                   type="number"
                   min={1}
                   value={amount}
+                  disabled={submitting || uncertain}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0"
                   required
@@ -1063,6 +1086,7 @@ function PaymentsTab({
                 Mode de paiement
                 <select
                   value={method}
+                  disabled={submitting || uncertain}
                   onChange={(e) => setMethod(e.target.value)}
                 >
                   {PAYMENT_METHOD_OPTIONS.map((o) => (
@@ -1077,6 +1101,7 @@ function PaymentsTab({
                 <input
                   type="text"
                   value={reference}
+                  disabled={submitting || uncertain}
                   onChange={(e) => setReference(e.target.value)}
                   placeholder="N° de transaction"
                 />
