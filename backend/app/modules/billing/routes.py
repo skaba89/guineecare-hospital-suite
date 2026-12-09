@@ -66,14 +66,25 @@ def create_invoice(
 ):
     # Inférer facility_id depuis le patient si non fourni
     from app.modules.patients.models import Patient
-    patient = db.query(Patient).filter(Patient.id == payload.patient_id).first()
+    patient = db.query(Patient).filter(Patient.id == payload.patient_id, Patient.status != "DELETED").first()
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
     enforce_facility_access(current_user, patient.facility_id)
 
     data = payload.model_dump(exclude_none=True)
-    if not data.get("facility_id"):
-        data["facility_id"] = patient.facility_id
+    if payload.facility_id is not None and payload.facility_id != patient.facility_id:
+        raise HTTPException(status_code=403, detail="Invoice facility does not match patient")
+    data["facility_id"] = patient.facility_id
+    if not math.isfinite(payload.net_amount) or payload.net_amount < 0:
+        raise HTTPException(status_code=422, detail="Invoice amount must be finite and nonnegative")
+    if payload.admission_id:
+        from app.modules.admissions.models import Admission
+        if not db.query(Admission).filter(
+            Admission.id == payload.admission_id,
+            Admission.patient_id == patient.id,
+            Admission.facility_id == patient.facility_id,
+        ).first():
+            raise HTTPException(status_code=404, detail="Admission not found")
 
     # Auto-générer invoice_number si non fourni
     if not data.get("invoice_number"):
