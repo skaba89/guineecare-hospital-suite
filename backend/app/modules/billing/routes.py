@@ -500,6 +500,16 @@ def list_insurance_providers(
     }
 
 
+def _validated_insurance_rate(value):
+    try:
+        rate = float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Taux de couverture invalide")
+    if not math.isfinite(rate) or not 0 <= rate <= 100:
+        raise HTTPException(status_code=422, detail="Taux de couverture invalide")
+    return rate
+
+
 @router.post("/insurance/providers")
 def create_insurance_provider(
     payload: dict,
@@ -511,11 +521,12 @@ def create_insurance_provider(
     code = (payload or {}).get("code", "").strip()
     if not name or not code:
         raise HTTPException(status_code=422, detail="name et code obligatoires")
+    coverage_rate = _validated_insurance_rate(payload.get("coverage_rate", 0))
     provider = InsuranceProvider(
         facility_id=current_user.facility_id if current_user.role != "SUPER_ADMIN" else (payload or {}).get("facility_id"),
         name=name,
         code=code,
-        coverage_rate=float((payload or {}).get("coverage_rate", 0)),
+        coverage_rate=coverage_rate,
         contact_phone=(payload or {}).get("contact_phone"),
         contact_email=(payload or {}).get("contact_email"),
         address=(payload or {}).get("address"),
@@ -534,14 +545,14 @@ def list_patient_insurance(
 ):
     """Lister les polices d'assurance d'un patient."""
     from app.modules.patients.models import Patient
-    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    patient = db.query(Patient).filter(Patient.id == patient_id, Patient.status != "DELETED").first()
     if not patient:
         raise HTTPException(status_code=404, detail="Patient introuvable")
     enforce_facility_access(current_user, patient.facility_id)
 
     rows = (
         db.query(PatientInsurance)
-        .filter(PatientInsurance.patient_id == patient_id)
+        .filter(PatientInsurance.patient_id == patient_id, PatientInsurance.facility_id == patient.facility_id)
         .filter(PatientInsurance.is_active == True)
         .all()
     )
@@ -570,7 +581,7 @@ def add_patient_insurance(
 ):
     """Ajouter une police d'assurance à un patient."""
     from app.modules.patients.models import Patient
-    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    patient = db.query(Patient).filter(Patient.id == patient_id, Patient.status != "DELETED").first()
     if not patient:
         raise HTTPException(status_code=404, detail="Patient introuvable")
     enforce_facility_access(current_user, patient.facility_id)
@@ -580,13 +591,19 @@ def add_patient_insurance(
     if not provider_id or not policy_number:
         raise HTTPException(status_code=422, detail="provider_id et policy_number obligatoires")
 
+    provider = db.query(InsuranceProvider).filter(InsuranceProvider.id == provider_id).first()
+    if not provider or provider.status != "ACTIVE" or provider.facility_id not in (None, patient.facility_id):
+        raise HTTPException(status_code=404, detail="Fournisseur introuvable")
+    rate = payload.get("coverage_rate")
+    if rate is not None:
+        rate = _validated_insurance_rate(rate)
     insurance = PatientInsurance(
         facility_id=patient.facility_id,
         patient_id=patient_id,
         provider_id=provider_id,
         policy_number=policy_number,
         beneficiary_name=(payload or {}).get("beneficiary_name"),
-        coverage_rate=(payload or {}).get("coverage_rate"),
+        coverage_rate=rate,
     )
     db.add(insurance)
     db.commit()
@@ -616,17 +633,28 @@ def apply_insurance_to_invoice(
     enforce_facility_access(current_user, invoice.facility_id)
 
     insurance_id = (payload or {}).get("insurance_id")
-    coverage_rate = float((payload or {}).get("coverage_rate", 0))
+    coverage_rate = _validated_insurance_rate(payload.get("coverage_rate", 0))
 
     if not insurance_id:
         raise HTTPException(status_code=422, detail="insurance_id obligatoire")
     if coverage_rate < 0 or coverage_rate > 100:
         raise HTTPException(status_code=422, detail="coverage_rate doit être entre 0 et 100")
 
-    insurance = db.query(PatientInsurance).filter(PatientInsurance.id == insurance_id).first()
+    insurance = db.query(PatientInsurance).filter(
+        PatientInsurance.id == insurance_id,
+        PatientInsurance.patient_id == invoice.patient_id,
+        PatientInsurance.facility_id == invoice.facility_id,
+        PatientInsurance.is_active.is_(True),
+    ).first()
     if not insurance:
         raise HTTPException(status_code=404, detail="Assurance introuvable")
 
+    provider = db.query(InsuranceProvider).filter(InsuranceProvider.id == insurance.provider_id).first()
+    if not provider or provider.status != "ACTIVE" or provider.facility_id not in (None, invoice.facility_id):
+        raise HTTPException(status_code=404, detail="Fournisseur introuvable")
+    authorized_rate = _validated_insurance_rate(insurance.coverage_rate if insurance.coverage_rate is not None else provider.coverage_rate)
+    if coverage_rate > authorized_rate:
+        raise HTTPException(status_code=422, detail="Taux supérieur à la couverture autorisée")
     patient_share = round(invoice.net_amount * (1 - coverage_rate / 100), 2)
     insurer_share = round(invoice.net_amount * (coverage_rate / 100), 2)
 
