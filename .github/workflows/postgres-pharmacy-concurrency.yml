@@ -1,0 +1,68 @@
+name: postgres-pharmacy-concurrency
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/postgres-pharmacy-concurrency.yml'
+      - 'load_tests/postgres_pharmacy_concurrency.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: load_ci_only
+          POSTGRES_DB: guineecare_load
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d guineecare_load"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ENVIRONMENT: test
+      AUTH_SECRET: isolated-load-ci-secret
+      DATABASE_URL: postgresql+psycopg2://postgres:load_ci_only@localhost:5432/guineecare_load
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install and migrate
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt 'redis>=5,<6'
+          alembic upgrade head
+      - name: Provision restricted API role
+        env:
+          PGPASSWORD: load_ci_only
+          APP_DB_PASSWORD: load_app_ci_only
+        run: psql -X -h localhost -U postgres -d guineecare_load -v ON_ERROR_STOP=1 -f scripts/provision-app-db-role.sql
+      - name: Create synthetic fixture and run concurrent pharmacy route calls
+        env:
+          PYTHONPATH: backend
+          APP_DATABASE_URL: postgresql+psycopg2://guineecare_app:load_app_ci_only@localhost:5432/guineecare_load
+        run: python load_tests/postgres_pharmacy_concurrency.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-pharmacy-concurrency
+          path: load_tests/postgres-pharmacy-result.json
+          if-no-files-found: warn
