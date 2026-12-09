@@ -80,15 +80,18 @@ const MAX_RETRIES = 2;
 const RETRY_DELAY_MS = 3000;
 
 async function fetchWithRetry(url: string, options: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
+  // A lost response does not imply a failed mutation. Only safe reads are automatically retried.
+  const method = (options.method || 'GET').toUpperCase();
+  const retryLimit = method === 'GET' || method === 'HEAD' ? MAX_RETRIES : 0;
   let lastError: Error | null = null;
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+  for (let attempt = 0; attempt <= retryLimit; attempt++) {
     try {
       const response = await fetchWithTimeout(url, options, timeoutMs);
 
       // 502/503 = serveur en cours de redémarrage (Render free tier)
-      if ((response.status === 502 || response.status === 503) && attempt < MAX_RETRIES) {
-        console.warn(`[api] ${response.status} received — retrying in ${RETRY_DELAY_MS}ms (attempt ${attempt + 1}/${MAX_RETRIES})...`);
+      if ((response.status === 502 || response.status === 503) && attempt < retryLimit) {
+        console.warn(`[api] ${response.status} received — retrying in ${RETRY_DELAY_MS}ms (attempt ${attempt + 1}/${retryLimit})...`);
         await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
         continue;
       }
@@ -96,8 +99,8 @@ async function fetchWithRetry(url: string, options: RequestInit = {}, timeoutMs 
       return response;
     } catch (e: any) {
       // ERR_NETWORK ou AbortError (timeout) = serveur qui se réveille
-      if (attempt < MAX_RETRIES) {
-        console.warn(`[api] ${e.name || 'Network error'} — retrying in ${RETRY_DELAY_MS}ms (attempt ${attempt + 1}/${MAX_RETRIES})...`);
+      if (attempt < retryLimit) {
+        console.warn(`[api] ${e.name || 'Network error'} — retrying in ${RETRY_DELAY_MS}ms (attempt ${attempt + 1}/${retryLimit})...`);
         await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
         lastError = e;
         continue;
